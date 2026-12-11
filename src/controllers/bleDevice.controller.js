@@ -500,7 +500,12 @@ export const getLiveTrackAll = async (req, res) => {
       await Promise.allSettled(
         devices.map(async (d) => {
           try {
-            const cloudHist = await geotagService.getDeviceHistory(d.sn);
+            // Only the latest point is needed: 1 request instead of every 7-day page
+            const cloudHist = await geotagService.getDeviceHistory(d.sn, {
+              fetchAll: false,
+              page: 1,
+              pageSize: 1,
+            });
             if (cloudHist?.list && cloudHist.list.length > 0) {
               const latest = cloudHist.list[0];
               d.lastLocation = {

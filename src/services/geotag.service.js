@@ -16,6 +16,42 @@ const apiClient = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
+// GeoTag limits each business account to 4 requests per second (measured:
+// 4 req/s sustained → no errors; 5 req/s → every 5th gets code 501
+// "Too many requests"). pageSize is also capped server-side at 100, so
+// history must be paged. The limit is account-wide, so every GeoTag call
+// in this process goes through one shared rate limiter.
+const GEOTAG_MAX_REQUESTS_PER_WINDOW = Number(process.env.GEOTAG_MAX_RPS) || 4;
+const RATE_WINDOW_MS = 1100; // 1s window plus a small safety margin
+const MAX_RATE_LIMIT_RETRIES = 4;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function isRateLimitError(err) {
+  return err?.code === 501 || /too many requests/i.test(err?.message || '');
+}
+
+// Sliding-window limiter: start times of the most recent requests.
+// Callers are served in FIFO order via a promise chain.
+const recentStarts = [];
+let limiterChain = Promise.resolve();
+
+function acquireRateSlot() {
+  const turn = limiterChain.then(async () => {
+    for (;;) {
+      const now = Date.now();
+      while (recentStarts.length && now - recentStarts[0] >= RATE_WINDOW_MS) recentStarts.shift();
+      if (recentStarts.length < GEOTAG_MAX_REQUESTS_PER_WINDOW) {
+        recentStarts.push(now);
+        return;
+      }
+      await sleep(RATE_WINDOW_MS - (now - recentStarts[0]));
+    }
+  });
+  limiterChain = turn;
+  return turn;
+}
+
 export class GeoTagService {
   constructor(customConfig = {}) {
     this.config = { ...config, ...customConfig };
@@ -25,6 +61,20 @@ export class GeoTagService {
    * Internal helper to make an encrypted request to GeoTag
    */
   async _request(endpointPath, payload = {}) {
+    for (let attempt = 0; ; attempt++) {
+      await acquireRateSlot();
+      try {
+        return await this._requestOnce(endpointPath, payload);
+      } catch (err) {
+        // Retries are a fallback for limits shared with other processes/servers
+        if (!isRateLimitError(err) || attempt >= MAX_RATE_LIMIT_RETRIES) throw err;
+        // Exponential backoff with jitter: ~500ms, 1s, 2s, 4s
+        await sleep(500 * 2 ** attempt + Math.floor(Math.random() * 250));
+      }
+    }
+  }
+
+  async _requestOnce(endpointPath, payload = {}) {
     const url = `${this.config.baseUrl}${endpointPath}`;
 
     const encryptedBody = encryptAndSignPayload(payload, {
@@ -131,7 +181,8 @@ export class GeoTagService {
     const oldestTime = oldestPoint?.locationTime || oldestPoint?.reportedTime;
 
     // If there are more pages and Page 1 hasn't already covered past beginTime,
-    // fetch all remaining pages in parallel!
+    // fetch the remaining pages; the shared limiter in _request paces them
+    // to GeoTag's 4 req/s account limit across the whole process.
     if (totalPages > 1 && (!oldestTime || !bTime || oldestTime >= bTime)) {
       const pagePromises = [];
       for (let p = 2; p <= totalPages; p++) {

@@ -1,10 +1,14 @@
 import NodeCache from 'node-cache';
-import { geotagService } from '../services/geotag.service.js';
+import { geotagService, isRateLimitError } from '../services/geotag.service.js';
 import { parseToISTTimestamp, formatISTDate, extractPointTimestamp } from '../utils/time.helper.js';
 
 // In-memory cache for trajectory/history queries
 // Past dates: 1 hour (3600s); Today/Active: 30 seconds
 const historyCache = new NodeCache({ stdTTL: 60, checkperiod: 120 });
+
+// Concurrent identical history requests share one upstream fetch
+// (avoids N clients multiplying GeoTag calls and hitting its rate limit).
+const inFlightHistory = new Map();
 
 export async function getDevices(req, res) {
   try {
@@ -74,13 +78,20 @@ export async function getDeviceHistory(req, res) {
     }
 
     // 3. Call GeoTag Open API via geotagService (parallel multi-page traversal)
-    const cloudData = await geotagService.getDeviceHistory(sn, {
-      beginTime: parsedBegin,
-      endTime: parsedEnd,
-      startLocationTime: startLocationTimeStr,
-      endLocationTime: endLocationTimeStr,
-      fetchAll: true,
-    });
+    let fetchPromise = inFlightHistory.get(cacheKey);
+    if (!fetchPromise) {
+      fetchPromise = geotagService
+        .getDeviceHistory(sn, {
+          beginTime: parsedBegin,
+          endTime: parsedEnd,
+          startLocationTime: startLocationTimeStr,
+          endLocationTime: endLocationTimeStr,
+          fetchAll: true,
+        })
+        .finally(() => inFlightHistory.delete(cacheKey));
+      inFlightHistory.set(cacheKey, fetchPromise);
+    }
+    const cloudData = await fetchPromise;
 
     const rawList = Array.isArray(cloudData)
       ? cloudData
@@ -132,6 +143,14 @@ export async function getDeviceHistory(req, res) {
     return res.status(200).json(responsePayload);
   } catch (error) {
     console.error('[GeoTag getDeviceHistory Error]:', error.message);
+    if (isRateLimitError(error)) {
+      res.set('Retry-After', '5');
+      return res.status(429).json({
+        success: false,
+        message: 'GeoTag rate limit reached, please retry in a few seconds',
+        code: 429,
+      });
+    }
     return res.status(error.code && typeof error.code === 'number' ? error.code : 500).json({
       success: false,
       message: error.message,
