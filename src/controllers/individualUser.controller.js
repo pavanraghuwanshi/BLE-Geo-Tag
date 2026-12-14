@@ -365,13 +365,13 @@ export async function bindDevice(req, res) {
     if (device.ownerId && String(device.ownerId) === String(ownerId)) {
       return res.status(200).json({ success: true, message: 'Device is already bound to your account', device: publicDevice(device) });
     }
-    if (device.ownerId || device.schoolId || device.childId) {
+    if (device.ownerId || device.schoolId || device.branchId || device.supervisorId || device.childId) {
       return res.status(409).json({ success: false, message: 'This device is already bound to another account' });
     }
 
     // Atomic claim: only succeeds if the device is still unassigned
     const updated = await BLEDevice.findOneAndUpdate(
-      { _id: device._id, ownerId: null, schoolId: null, childId: null },
+      { _id: device._id, ownerId: null, schoolId: null, branchId: null, supervisorId: null, childId: null },
       {
         $set: {
           ownerId,

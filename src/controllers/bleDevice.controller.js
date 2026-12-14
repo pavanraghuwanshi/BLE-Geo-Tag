@@ -854,8 +854,20 @@ export const assignBLEDevice = async (req, res) => {
     if (status !== undefined) update.status = status;
     if (isActive !== undefined) update.isActive = isActive;
 
-    const device = await BLEDevice.findByIdAndUpdate(id, update, { returnDocument: 'after' });
+    const isHierarchyAssign = Boolean(schoolId || branchId || supervisorId || childId);
+    const filter = isHierarchyAssign ? { _id: id, ownerId: null } : { _id: id };
+
+    const device = await BLEDevice.findOneAndUpdate(filter, update, { returnDocument: 'after' });
     if (!device) {
+      if (isHierarchyAssign) {
+        const existing = await BLEDevice.findById(id).select('ownerId').lean();
+        if (existing?.ownerId) {
+          return res.status(409).json({
+            success: false,
+            message: "This device is bound to an individual user and cannot be assigned until unbound",
+          });
+        }
+      }
       return res.status(404).json({ success: false, message: "BLE Device not found" });
     }
 
