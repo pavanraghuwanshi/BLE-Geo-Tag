@@ -66,6 +66,12 @@ const geotagFenceSchema = new mongoose.Schema(
       ref: 'Child',
       default: null,
     },
+    // Individual (standalone app) owner of this fence
+    ownerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'IndividualUser',
+      default: null,
+    },
     // Specific devices bound to this fence (if empty, matches all devices for the school/branch/child)
     devices: [
       {
@@ -125,6 +131,7 @@ const geotagFenceSchema = new mongoose.Schema(
 geotagFenceSchema.index({ schoolId: 1, branchId: 1, status: 1 });
 geotagFenceSchema.index({ childId: 1, status: 1 });
 geotagFenceSchema.index({ devices: 1, status: 1 });
+geotagFenceSchema.index({ ownerId: 1, status: 1 });
 
 export const GeotagFence = dbConnections.model('GeotagFence', geotagFenceSchema);
 export default GeotagFence;

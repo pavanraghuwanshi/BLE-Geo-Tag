@@ -3,6 +3,7 @@ import { GeotagFence } from '../Models/geotagFence.model.js';
 import { GeotagAlert } from '../Models/geotagAlert.model.js';
 import { sendPushNotification } from './notification.service.js';
 import Parent from '../Models/parents.js';
+import { IndividualUser } from '../Models/individualUser.model.js';
 
 /**
  * Safely extract an exact single 24-character ObjectId string from any input
@@ -265,7 +266,9 @@ export async function evaluateGeofencesForDevice(device, location, options = {})
     fenceReport.reason = `Event confirmed: ${eventType} detected and alert recorded`;
     evaluationResults.push(fenceReport);
 
-    const childName = device.childId?.childName || 'Child';
+    const ownerIdStr = getExactId(device.ownerId);
+    // Individual-app devices have no child: use the device's own name in messages
+    const childName = device.childId?.childName || (ownerIdStr ? device.name || device.sn : 'Child');
     const actionText = eventType === 'ENTER' ? 'entered' : 'left';
     const timeFormatted = now.toLocaleTimeString('en-IN', {
       hour: '2-digit',
@@ -323,6 +326,41 @@ export async function evaluateGeofencesForDevice(device, location, options = {})
       }
     }
 
+    // 2b. Notify the individual (standalone app) owner of the device
+    if (ownerIdStr) {
+      const owner = await IndividualUser.findOne({
+        _id: new mongoose.Types.ObjectId(ownerIdStr),
+        Active: true,
+        Notification: true,
+      });
+      if (owner && owner.fcmToken && owner.fcmToken.length > 0) {
+        const pushResult = await sendPushNotification({
+          tokens: owner.fcmToken,
+          title,
+          body,
+          type: 'GEOFENCE_ALERT',
+          data: {
+            eventType,
+            fenceId: String(fence._id),
+            fenceName: fence.name,
+            sn: device.sn,
+            deviceId: String(device._id),
+            deviceName: device.name || device.sn,
+            lat: String(lat),
+            lng: String(lng),
+            time: now.toISOString(),
+          },
+        });
+        notificationsSent.push({
+          ownerId: owner._id,
+          ownerName: owner.name,
+          tokensSentCount: pushResult.successCount || 0,
+          successCount: pushResult.successCount || 0,
+          failureCount: pushResult.failureCount || 0,
+        });
+      }
+    }
+
     // 3. Log alert into GeotagAlert collection
     try {
       const exactChildId = getExactId(device.childId) || getExactId(fence.childId);
@@ -341,7 +379,9 @@ export async function evaluateGeofencesForDevice(device, location, options = {})
         deviceId: device._id,
         sn: device.sn,
         childId: exactChildId ? new mongoose.Types.ObjectId(exactChildId) : null,
-        childName,
+        childName: ownerIdStr && !device.childId ? '' : childName,
+        ownerId: ownerIdStr ? new mongoose.Types.ObjectId(ownerIdStr) : null,
+        deviceName: device.name || device.sn,
         schoolId: exactSchoolId ? new mongoose.Types.ObjectId(exactSchoolId) : null,
         branchId: exactBranchId ? new mongoose.Types.ObjectId(exactBranchId) : null,
         eventType,

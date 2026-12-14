@@ -57,4 +57,15 @@ export const authenticateUser = async (req, res, next) => {
   }
 };
 
+/**
+ * Blocks standalone-app (individual) users from admin / hierarchy-only endpoints
+ * such as assigning, deleting or syncing devices and the raw GeoTag cloud list.
+ */
+export const denyIndividual = (req, res, next) => {
+  if (req.user?.role === 'individual') {
+    return res.status(403).json({ success: false, message: 'Not authorized' });
+  }
+  next();
+};
+
 export default authenticateUser;

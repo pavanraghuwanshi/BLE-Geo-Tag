@@ -86,7 +86,31 @@ export async function createGeofence(req, res) {
       ? deviceIds.map((d) => (ObjectId.isValid(d) ? new ObjectId(d) : null)).filter(Boolean)
       : [];
 
-    if (role === 'school') {
+    let effectiveOwnerId = null;
+
+    if (role === 'individual') {
+      // Standalone app user: fence belongs to the user and can only watch their own devices
+      effectiveOwnerId = new ObjectId(id);
+      effectiveSchoolId = null;
+      effectiveBranchId = null;
+      effectiveChildId = null;
+
+      const myDevices = await BLEDevice.find({ ownerId: effectiveOwnerId }).select('_id');
+      const myDeviceIds = myDevices.map((d) => d._id.toString());
+
+      if (boundDevices.some((d) => !myDeviceIds.includes(d.toString()))) {
+        return res.status(403).json({ success: false, message: 'You can only add your own devices to a geofence' });
+      }
+      if (boundDevices.length === 0) {
+        if (myDeviceIds.length === 1) {
+          boundDevices.push(myDevices[0]._id);
+        } else if (myDeviceIds.length === 0) {
+          return res.status(400).json({ success: false, message: 'Bind a device to your account before creating a geofence' });
+        } else {
+          return res.status(400).json({ success: false, message: 'Please specify deviceIds for this geofence' });
+        }
+      }
+    } else if (role === 'school') {
       effectiveSchoolId = new ObjectId(id);
     } else if (role === 'branch') {
       effectiveBranchId = new ObjectId(id);
@@ -145,6 +169,7 @@ export async function createGeofence(req, res) {
       schoolId: effectiveSchoolId,
       branchId: effectiveBranchId,
       childId: effectiveChildId,
+      ownerId: effectiveOwnerId,
       devices: boundDevices,
       boundaryToleranceMeter: Number(boundaryToleranceMeter) || 5,
       cooldownMinutes: Number(cooldownMinutes) || 2,
@@ -217,6 +242,8 @@ export async function getGeofences(req, res) {
       const children = await Child.find({ parentId: new ObjectId(id) }).select('_id');
       const childIds = children.map((c) => c._id);
       match.childId = { $in: childIds };
+    } else if (role === 'individual') {
+      match.ownerId = new ObjectId(id);
     }
 
     // 2. Direct filter params
@@ -427,6 +454,9 @@ export async function getGeofenceById(req, res) {
         return res.status(403).json({ success: false, message: 'Not authorized to view this geofence' });
       }
     }
+    if (role === 'individual' && String(fence.ownerId) !== String(userId)) {
+      return res.status(403).json({ success: false, message: 'Not authorized to view this geofence' });
+    }
 
     let child = null;
     let parentName = '';
@@ -502,17 +532,39 @@ export async function updateGeofence(req, res) {
         return res.status(403).json({ success: false, message: 'You are only authorized to update geofences for your own child' });
       }
     }
+    if (role === 'individual' && String(existingFence.ownerId) !== String(userId)) {
+      return res.status(403).json({ success: false, message: 'You are only authorized to update your own geofences' });
+    }
 
     const updates = { ...req.body };
     delete updates._id;
     delete updates.createdBy;
     delete updates.creatorRole;
+    delete updates.ownerId;
+
+    if (role === 'individual') {
+      // Individual fences stay outside the school hierarchy
+      delete updates.schoolId;
+      delete updates.branchId;
+      delete updates.childId;
+      delete updates.devices;
+    }
 
     if (updates.deviceIds) {
       updates.devices = updates.deviceIds
         .map((d) => (ObjectId.isValid(d) ? new ObjectId(d) : null))
         .filter(Boolean);
       delete updates.deviceIds;
+
+      if (role === 'individual') {
+        const ownedCount = await BLEDevice.countDocuments({
+          _id: { $in: updates.devices },
+          ownerId: new ObjectId(userId),
+        });
+        if (ownedCount !== updates.devices.length) {
+          return res.status(403).json({ success: false, message: 'You can only add your own devices to a geofence' });
+        }
+      }
     }
 
     const updated = await GeotagFence.findByIdAndUpdate(
@@ -612,6 +664,9 @@ export async function deleteGeofence(req, res) {
         return res.status(403).json({ success: false, message: 'You are only authorized to delete geofences for your own child' });
       }
     }
+    if (role === 'individual' && String(existingFence.ownerId) !== String(userId)) {
+      return res.status(403).json({ success: false, message: 'You are only authorized to delete your own geofences' });
+    }
 
     const deleted = await GeotagFence.findByIdAndUpdate(
       new ObjectId(id),
@@ -672,6 +727,8 @@ export async function getGeofenceAlerts(req, res) {
       const children = await Child.find({ parentId: new ObjectId(id) }).select('_id');
       const childIds = children.map((c) => c._id);
       match.childId = { $in: childIds };
+    } else if (role === 'individual') {
+      match.ownerId = new ObjectId(id);
     }
 
     if (sn) match.sn = sn.trim();

@@ -6,6 +6,7 @@ import geotagRoutes from './src/routes/geotag.routes.js';
 import bleDeviceRoutes from './src/routes/bleDevice.routes.js';
 import geotagFenceRoutes from './src/routes/geotagFence.routes.js';
 import testNotificationRoutes from './src/routes/testNotification.routes.js';
+import individualUserRoutes from './src/routes/individualUser.routes.js';
 import { geotagService } from './src/services/geotag.service.js';
 
 const app = express();
@@ -23,6 +24,9 @@ app.get('/health', (req, res) => {
 });
 
 // Mount Routes
+// Individual app routes are mounted first: the other routers apply authenticateUser
+// to everything under /api, which would block the public register/login endpoints.
+app.use('/api/individual', individualUserRoutes);
 app.use('/api', geotagRoutes);
 app.use('/api', bleDeviceRoutes);
 app.use('/api', geotagFenceRoutes);

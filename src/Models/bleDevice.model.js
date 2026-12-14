@@ -4,6 +4,7 @@ import './school.js';
 import './branch.js';
 import './supervisor.js';
 import './child.js';
+import './individualUser.model.js';
 
 const bleDeviceSchema = new mongoose.Schema(
   {
@@ -90,6 +91,18 @@ const bleDeviceSchema = new mongoose.Schema(
     childId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Child',
+      default: null,
+    },
+    // Individual (standalone app) owner. A device is either in the school
+    // hierarchy (schoolId/childId) OR bound to an individual user, never both.
+    ownerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'IndividualUser',
+      default: null,
+      index: true,
+    },
+    boundAt: {
+      type: Date,
       default: null,
     },
     subscriptionEndDate: {

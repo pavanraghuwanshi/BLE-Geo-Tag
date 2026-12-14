@@ -45,6 +45,16 @@ const geotagAlertSchema = new mongoose.Schema(
       ref: 'Branch',
       default: null,
     },
+    // Individual (standalone app) owner of the device at alert time
+    ownerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'IndividualUser',
+      default: null,
+    },
+    deviceName: {
+      type: String,
+      default: '',
+    },
     eventType: {
       type: String,
       enum: ['ENTER', 'EXIT'],
@@ -84,6 +94,7 @@ const geotagAlertSchema = new mongoose.Schema(
 geotagAlertSchema.index({ sn: 1, createdAt: -1 });
 geotagAlertSchema.index({ childId: 1, createdAt: -1 });
 geotagAlertSchema.index({ schoolId: 1, branchId: 1, createdAt: -1 });
+geotagAlertSchema.index({ ownerId: 1, createdAt: -1 });
 
 export const GeotagAlert = dbConnections.model('GeotagAlert', geotagAlertSchema);
 export default GeotagAlert;

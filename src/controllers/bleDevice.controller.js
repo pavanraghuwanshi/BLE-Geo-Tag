@@ -99,6 +99,9 @@ export const getBLEDevices = async (req, res) => {
       const children = await getDbCollection("children").find({ parentId: new ObjectId(id) }).toArray();
       const childIds = children.map((c) => c._id);
       match.childId = { $in: childIds };
+    } else if (role === "individual") {
+      // Standalone app user: only devices bound to their own account
+      match.ownerId = new ObjectId(id);
     } else {
       return res.status(403).json({ message: "Not authorized" });
     }
@@ -219,6 +222,8 @@ export const getBLEDevices = async (req, res) => {
           subscriptionEndDate: 1,
           isActive: 1,
           createdAt: 1,
+          ownerId: 1,
+          boundAt: 1,
 
           schoolId: {
             _id: "$school._id",
@@ -302,6 +307,9 @@ export const getLiveTrack = async (req, res) => {
       return res.status(403).json({ success: false, message: "Unauthorized for this device" });
     }
     if (role === "supervisor" && String(device.supervisorId) !== String(id)) {
+      return res.status(403).json({ success: false, message: "Unauthorized for this device" });
+    }
+    if (role === "individual" && String(device.ownerId) !== String(id)) {
       return res.status(403).json({ success: false, message: "Unauthorized for this device" });
     }
 
@@ -441,6 +449,8 @@ export const getLiveTrackAll = async (req, res) => {
       const children = await getDbCollection("children").find({ parentId: new ObjectId(id) }).toArray();
       const childIds = children.map((c) => c._id);
       match.childId = { $in: childIds };
+    } else if (role === "individual") {
+      match.ownerId = new ObjectId(id);
     } else {
       return res.status(403).json({ success: false, message: "Not authorized" });
     }
@@ -622,6 +632,9 @@ export const getDeviceHistoryHierarchy = async (req, res) => {
       return res.status(403).json({ success: false, message: "Unauthorized for this device" });
     }
     if (role === "supervisor" && String(device.supervisorId) !== String(id)) {
+      return res.status(403).json({ success: false, message: "Unauthorized for this device" });
+    }
+    if (role === "individual" && String(device.ownerId) !== String(id)) {
       return res.status(403).json({ success: false, message: "Unauthorized for this device" });
     }
     if (role === "parent") {

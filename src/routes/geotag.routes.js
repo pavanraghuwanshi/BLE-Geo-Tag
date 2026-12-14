@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticateUser } from '../middleware/auth.middleware.js';
+import { authenticateUser, denyIndividual } from '../middleware/auth.middleware.js';
 import { getDevices, getDeviceDetail, getDeviceHistory } from '../controllers/geotag.controller.js';
 import { handleGeoTagWebhook } from '../controllers/webhook.controller.js';
 
@@ -12,12 +12,12 @@ router.post('/geotag/webhook', handleGeoTagWebhook);
 router.use(authenticateUser);
 
 // GET /api/devices - List devices from GeoTag Cloud
-router.get('/devices', getDevices);
+router.get('/devices', denyIndividual, getDevices);
 
 // GET /api/devices/:uuid - Device detail from GeoTag Cloud
-router.get('/devices/:uuid', getDeviceDetail);
+router.get('/devices/:uuid', denyIndividual, getDeviceDetail);
 
 // GET /api/devices/:sn/history - Device location history from GeoTag Cloud by SN
-router.get('/devices/:sn/history', getDeviceHistory);
+router.get('/devices/:sn/history', denyIndividual, getDeviceHistory);
 
 export default router;

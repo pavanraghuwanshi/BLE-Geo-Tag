@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticateUser } from '../middleware/auth.middleware.js';
+import { authenticateUser, denyIndividual } from '../middleware/auth.middleware.js';
 import {
   getBLEDevices,
   getLiveTrack,
@@ -25,7 +25,7 @@ router.get('/ble-devices/sync', syncFromGeoTagCloud);
 router.use(authenticateUser);
 
 // Sync via POST (for authenticated admin action)
-router.post('/ble-devices/sync', syncFromGeoTagCloud);
+router.post('/ble-devices/sync', denyIndividual, syncFromGeoTagCloud);
 
 // 2. Hierarchy-filtered listing (superAdmin / school / branchGroup / branch / supervisor / parent)
 router.get('/ble-devices', getBLEDevices);
@@ -43,10 +43,10 @@ router.get('/ble-devices/live/:identifier', getLiveTrack);
 router.get('/ble-devices/:identifier/history', getDeviceHistoryHierarchy);
 
 // 7. Assign or update device hierarchy (schoolId, branchId, supervisorId, childId)
-router.put('/ble-devices/:id/assign', assignBLEDevice);
-router.put('/ble-devices/:id', assignBLEDevice);
+router.put('/ble-devices/:id/assign', denyIndividual, assignBLEDevice);
+router.put('/ble-devices/:id', denyIndividual, assignBLEDevice);
 
 // 8. Delete device
-router.delete('/ble-devices/:id', deleteBLEDevice);
+router.delete('/ble-devices/:id', denyIndividual, deleteBLEDevice);
 
 export default router;

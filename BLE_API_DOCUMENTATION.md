@@ -909,3 +909,49 @@ Lists all parents in the database with their registered FCM tokens, enabling qui
   ]
 }
 ```
+
+---
+
+## Individual (Standalone App) Users
+
+Separate accounts for people who use a BLE device on their own, outside any school.
+They are stored in the `individualusers` collection, log in with **username + password**,
+and bind devices directly to their account (`BLEDevice.ownerId`). Tokens are signed with the
+same `JWT_SECRET` (role `individual`, lifetime `INDIVIDUAL_JWT_EXPIRES_IN`, default `30d`).
+
+### Auth & profile
+
+| Method | Path | Auth | Body |
+|---|---|---|---|
+| GET | `/api/individual/auth/check-username?username=rahul01` | public | – Returns `{ valid, available, message, suggestions? }`; `message` is `"available"` when free, `suggestions` (up to 3) when taken |
+| POST | `/api/individual/auth/register` | public | `{ name, username, password, email?, mobileNo?, fcmToken? }` (username: 3-30 chars, a-z 0-9 . _ -, case-insensitive; password ≥ 6 chars) |
+| POST | `/api/individual/auth/login` | public | `{ username, password, fcmToken? }` |
+| POST | `/api/individual/auth/logout` | individual | `{ fcmToken? }` (removes this phone's push token) |
+| GET | `/api/individual/me` | individual | – |
+| PUT | `/api/individual/me` | individual | `{ name?, Notification? }` |
+| PUT | `/api/individual/me/password` | individual | `{ currentPassword, newPassword }` |
+| POST | `/api/individual/fcm-token` | individual | `{ fcmToken }` |
+
+Register and login return `{ success, token, user }`. Send the token as `Authorization: Bearer <token>`.
+
+### Device binding
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/api/individual/devices` | – | Devices bound to the user |
+| POST | `/api/individual/devices/bind` | `{ sn, name? }` | Device must exist and not be bound to another user or assigned to a school/child (409 otherwise) |
+| PUT | `/api/individual/devices/:id` | `{ name }` | Rename own device |
+| DELETE | `/api/individual/devices/:id/unbind` | – | Releases the device and removes it from the user's geofences |
+
+### Shared endpoints that accept an individual token (scoped to own devices)
+
+- `GET /api/ble-devices`, `GET /api/ble-devices/live-all`
+- `GET /api/ble-devices/live/:identifier`, `GET /api/ble-devices/:identifier/history`
+- `POST/GET/PUT/DELETE /api/geofences` (fences get `ownerId`; `deviceIds` must be the user's own devices; if omitted and the user has exactly one device, it is used)
+- `GET /api/geofences/alerts`
+
+Geofence ENTER/EXIT alerts for a bound device are pushed to the owner's `fcmToken`s
+(data includes `deviceId`, `deviceName`, `sn`, `fenceId`, `eventType`).
+
+Individual tokens are **rejected (403)** on admin endpoints: device assign/update/delete,
+`POST /api/ble-devices/sync`, and `/api/devices*` (raw GeoTag cloud data).
